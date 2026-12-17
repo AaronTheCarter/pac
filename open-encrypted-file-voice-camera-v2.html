@@ -1,0 +1,710 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>​⁠​</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;padding:24px;background:#fff;color:#111;font-family:Arial,Helvetica,sans-serif}
+main{max-width:680px;margin:0 auto}
+h1{font-size:27px;font-weight:600;margin:8px 0 24px}
+label{display:block;margin:18px 0 7px;font-size:14px;font-weight:600}
+input[type=password],textarea,input[type=file]{display:block;width:100%;font:inherit}
+input[type=password],textarea{border:1px solid #ccc;border-radius:7px;padding:12px;background:white;color:#111}
+textarea{min-height:220px;resize:vertical;line-height:1.5}
+button{border:1px solid #ccc;background:#fff;color:#111;border-radius:7px;padding:10px 14px;font:inherit;cursor:pointer;margin:5px 5px 5px 0}
+button:hover{background:#f3f3f3}
+button:disabled{opacity:.5;cursor:not-allowed}
+.primary{background:#111;color:#fff;border-color:#111}
+.primary:hover{background:#333}
+.section{border:1px solid #e2e2e2;border-radius:10px;padding:17px;margin-top:18px}
+.status{min-height:22px;margin-top:12px;font-size:14px;color:#444;overflow-wrap:anywhere}
+.small{color:#666;font-size:12px;line-height:1.5}
+audio,video{width:100%;margin-top:12px}
+.notesRow{display:flex;gap:8px;align-items:stretch}
+.notesRow textarea{flex:1;min-width:0}
+.notesRow button{align-self:flex-start;white-space:nowrap;margin-top:0}
+#cameraPreview{max-height:320px;background:#111;object-fit:contain}
+#liveCamera{width:100%;max-height:320px;background:#111;object-fit:contain;margin-top:12px}
+#visualizer{display:block;width:100%;height:76px;background:#111;border-radius:7px;margin-top:8px}
+.meter{height:8px;background:#ddd;border-radius:99px;overflow:hidden;margin:6px 0}
+#loudnessBar{height:100%;width:0%;background:#111;transition:width .06s linear}
+#hiddenScreen{display:none;position:fixed;inset:0;background:#fff;z-index:99999}
+#hiddenScreen button{position:absolute;top:12px;right:12px}
+
+</style>
+</head>
+<body>
+<main>
+  <h1>property of aaron carter (pac association)</h1>
+
+  <div class="section">
+    <label for="password">password</label>
+    <input id="password" type="password" placeholder="enter password" autocomplete="new-password">
+    <p class="small">use the same password to reopen your encrypted pac file.</p>
+  </div>
+
+  <div class="section">
+    <label for="notes">notes</label>
+    <div class="notesRow">
+      <textarea id="notes" placeholder="type here..."></textarea>
+      <button id="dictateButton" type="button" title="speak to type">🎙 mic</button>
+    </div>
+    <div class="small" id="dictationStatus" role="status">tap mic to dictate.</div>
+
+    <label>recording</label>
+    <div id="recordingStatus" role="status">not recording.</div>
+    <button id="startRecording">record</button>
+    <button id="stopRecording" disabled>stop</button>
+    <audio id="audioPreview" controls hidden></audio>
+
+    <label>camera video recording</label>
+    <button id="startCameraRecording" type="button">record mic + camera</button>
+    <button id="stopCameraRecording" type="button" disabled>stop camera recording</button>
+    <video id="liveCamera" autoplay muted playsinline hidden></video>
+    <div id="cameraTracker" class="small">camera tracker: off</div>
+    <label>live audio visualizer</label>
+    <canvas id="visualizer" width="640" height="76"></canvas>
+    <div class="small">microphone loudness</div>
+    <div class="meter"><div id="loudnessBar"></div></div>
+    <div id="loudnessText" class="small">0% loudness</div>
+    <video id="cameraPreview" controls playsinline hidden></video>
+    <div id="cameraStatus" class="small" role="status">camera not recording.</div>
+  </div>
+
+  <div class="section">
+    <label for="fileName">name</label>
+    <input id="fileName" type="text" placeholder="type a name" autocomplete="off" style="display:block;width:100%;font:inherit;border:1px solid #ccc;border-radius:7px;padding:12px;background:white;color:#111">
+    <button class="primary" id="downloadFile">save file</button>
+    <button id="hideButton" type="button">hide</button>
+
+    <label for="uploadFile">open encrypted file</label>
+    <input id="uploadFile" type="file" accept=".pac,application/octet-stream">
+    <button id="decryptFile">open file</button>
+    <div id="status" class="status" role="status" aria-live="polite"></div>
+  </div>
+</main>
+<div id="hiddenScreen" aria-label="hidden screen">
+  <button id="showAgainButton" type="button">show again</button>
+</div>
+
+<script>
+(() => {
+"use strict";
+
+// Automatically open the app in an about:blank tab with an invisible tab title.
+// The named child continues running the app without opening another tab.
+if (window.name !== "pac-association-blank-tab") {
+  let blankTab = null;
+  try {
+    blankTab = window.open("about:blank", "_blank");
+    if (blankTab) {
+      blankTab.name = "pac-association-blank-tab";
+      const source = document.documentElement.outerHTML;
+      blankTab.document.open();
+      blankTab.document.write(source);
+      blankTab.document.close();
+      blankTab.document.title = "\u200b\u2060\u200b";
+      document.title = "\u200b\u2060\u200b";
+      // Try to close the original tab after the about:blank app has been created.
+      // Browsers only allow this when the original tab was opened by script.
+      setTimeout(() => window.close(), 150);
+    } else {
+      // If the browser blocks the popup, show this message on the original tab.
+      document.body.innerHTML = "";
+      document.title = "\u200b\u2060\u200b";
+      const message = document.createElement("div");
+      message.textContent = "turn popups on";
+      message.style.cssText = "min-height:100vh;display:flex;align-items:center;justify-content:center;font:16px Arial,Helvetica,sans-serif;color:#111;background:#fff;";
+      document.body.appendChild(message);
+    }
+  } catch (error) {
+    document.body.innerHTML = "";
+    document.title = "\u200b\u2060\u200b";
+    const message = document.createElement("div");
+    message.textContent = "turn popups on";
+    message.style.cssText = "min-height:100vh;display:flex;align-items:center;justify-content:center;font:16px Arial,Helvetica,sans-serif;color:#111;background:#fff;";
+    document.body.appendChild(message);
+  }
+}
+
+const $ = id => document.getElementById(id);
+let recorder = null;
+let chunks = [];
+let audioBlob = null;
+let stream = null;
+let audioUrl = null;
+let recording = false;
+let videoRecorder = null;
+let videoChunks = [];
+let videoBlob = null;
+let cameraStream = null;
+let videoUrl = null;
+let cameraRecording = false;
+let recognition = null;
+let hidden = false;
+let hideListening = false;
+let audioContext = null;
+let analyser = null;
+let visualizerFrame = null;
+let motionCanvas = document.createElement("canvas");
+let motionContext = motionCanvas.getContext("2d", {willReadFrequently:true});
+let lastMotionPixels = null;
+let motionScore = 0;
+
+function status(message) {
+  $("status").textContent = message;
+}
+
+function bytesToBase64(bytes) {
+  let binary = "";
+  for (let i = 0; i < bytes.length; i += 32768) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + 32768));
+  }
+  return btoa(binary);
+}
+
+function base64ToBytes(value) {
+  const binary = atob(value);
+  const result = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    result[i] = binary.charCodeAt(i);
+  }
+  return result;
+}
+
+function randomBytes(length) {
+  return crypto.getRandomValues(new Uint8Array(length));
+}
+
+async function deriveKey(password, salt) {
+  const material = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(password),
+    "PBKDF2",
+    false,
+    ["deriveKey"]
+  );
+
+  return crypto.subtle.deriveKey({
+    name: "PBKDF2",
+    salt,
+    iterations: 250000,
+    hash: "SHA-256"
+  }, material, {
+    name: "AES-GCM",
+    length: 256
+  }, false, ["encrypt", "decrypt"]);
+}
+
+function download(blob, filename) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1500);
+}
+
+function setAudio(blob) {
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  audioUrl = null;
+  audioBlob = blob;
+  if (blob && blob.size) {
+    audioUrl = URL.createObjectURL(blob);
+    $("audioPreview").src = audioUrl;
+    $("audioPreview").hidden = false;
+  } else {
+    $("audioPreview").removeAttribute("src");
+    $("audioPreview").hidden = true;
+  }
+}
+
+function setVideo(blob) {
+  if (videoUrl) URL.revokeObjectURL(videoUrl);
+  videoUrl = null;
+  videoBlob = blob;
+  if (blob && blob.size) {
+    videoUrl = URL.createObjectURL(blob);
+    $("cameraPreview").src = videoUrl;
+    $("cameraPreview").hidden = false;
+  } else {
+    $("cameraPreview").removeAttribute("src");
+    $("cameraPreview").hidden = true;
+  }
+}
+
+function hideApp() {
+  // This is only called after the spoken trigger phrase is recognized.
+  $("hiddenScreen").style.display = "block";
+  $("main").style.visibility = "hidden";
+  hidden = true;
+}
+function showApp() {
+  $("hiddenScreen").style.display = "none";
+  $("main").style.visibility = "visible";
+  hidden = false;
+}
+$("hideButton").addEventListener("click", () => {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    $("cameraStatus").textContent = "voice hide is not supported in this browser.";
+    return;
+  }
+  if (hideListening && recognition) {
+    try { recognition.stop(); } catch(e) {}
+    hideListening = false;
+    $("hideButton").textContent = "hide";
+    $("cameraStatus").textContent = "voice hide stopped.";
+    return;
+  }
+  try {
+    recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = false;
+    hideListening = true;
+    $("hideButton").textContent = "stop voice hide";
+    $("cameraStatus").textContent = 'listening for "hello, what’s up", "yo", "what’s good", or "hi"...';
+    recognition.onresult = async event => {
+      const said = event.results[event.results.length - 1][0].transcript
+        .toLowerCase().replace(/[^a-z\s']/g, "").trim().replace(/\s+/g, " ");
+      const triggers = ["hello whats up","hello what's up","yo","whats good","what's good","hi"];
+      if (triggers.includes(said)) {
+        try { recognition.stop(); } catch(e) {}
+        hideListening = false;
+        $("hideButton").textContent = "hide";
+        await autoSaveDraftAndClose();
+      }
+    };
+    recognition.onerror = () => {
+      hideListening = false;
+      $("hideButton").textContent = "hide";
+      $("cameraStatus").textContent = "voice recognition stopped or permission was denied.";
+    };
+    recognition.onend = () => {
+      if (hideListening) {
+        hideListening = false;
+        $("hideButton").textContent = "hide";
+      }
+    };
+    recognition.start();
+  } catch(e) {
+    hideListening = false;
+    $("hideButton").textContent = "hide";
+    $("cameraStatus").textContent = "could not start voice recognition.";
+  }
+});
+$("showAgainButton").addEventListener("click", showApp);
+document.addEventListener("keydown", e => {
+  if (hidden && e.key === "Escape") showApp();
+});
+
+$("dictateButton").addEventListener("click", () => {
+  const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!SpeechRecognition) {
+    $("dictationStatus").textContent = "speech recognition is not supported in this browser. try chrome.";
+    return;
+  }
+  if (recognition && !hideListening) {
+    try { recognition.stop(); } catch(e) {}
+    recognition = null;
+    $("dictateButton").textContent = "🎙 mic";
+    $("dictationStatus").textContent = "dictation stopped.";
+    return;
+  }
+  try {
+    recognition = new SpeechRecognition();
+    recognition.lang = "en-US";
+    recognition.continuous = true;
+    recognition.interimResults = true;
+    recognition.onstart = () => {
+      $("dictateButton").textContent = "stop mic";
+      $("dictationStatus").textContent = "listening... speak and your words will be added to notes.";
+    };
+    recognition.onresult = event => {
+      let finalText = "";
+      let interimText = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) finalText += event.results[i][0].transcript + " ";
+        else interimText += event.results[i][0].transcript;
+      }
+      if (finalText) $("notes").value += ($("notes").value && !/\s$/.test($("notes").value) ? " " : "") + finalText.trim();
+      $("dictationStatus").textContent = "listening..." + (interimText ? " " + interimText : "");
+    };
+    recognition.onerror = () => {
+      $("dictationStatus").textContent = "speech recognition stopped or microphone permission was denied.";
+      $("dictateButton").textContent = "🎙 mic";
+    };
+    recognition.onend = () => {
+      $("dictateButton").textContent = "🎙 mic";
+      $("dictationStatus").textContent = "dictation stopped.";
+      if (!hideListening) recognition = null;
+    };
+    recognition.start();
+  } catch(e) {
+    $("dictationStatus").textContent = "could not start speech recognition.";
+  }
+});
+
+async function autoSaveDraftAndClose() {
+  $("cameraStatus").textContent = "voice phrase recognized. saving encrypted draft...";
+  try {
+    if (recording && recorder && recorder.state !== "inactive") {
+      await new Promise(resolve => {
+        recorder.addEventListener("stop", resolve, {once:true});
+        recorder.stop();
+      });
+      recording = false;
+    }
+    if (cameraRecording && videoRecorder && videoRecorder.state !== "inactive") {
+      await new Promise(resolve => {
+        videoRecorder.addEventListener("stop", resolve, {once:true});
+        videoRecorder.stop();
+      });
+      cameraRecording = false;
+    }
+    const payload = {
+      format:"PAC-VAULT", version:1, notes:$("notes").value,
+      audio:audioBlob ? {mimeType:audioBlob.type || "audio/webm",data:bytesToBase64(new Uint8Array(await audioBlob.arrayBuffer()))} : null,
+      video:videoBlob ? {mimeType:videoBlob.type || "video/webm",data:bytesToBase64(new Uint8Array(await videoBlob.arrayBuffer()))} : null,
+      savedAt:new Date().toISOString()
+    };
+    const salt = randomBytes(16), iv = randomBytes(12);
+    const key = await deriveKey("draft", salt);
+    const encrypted = await crypto.subtle.encrypt({name:"AES-GCM",iv}, key, new TextEncoder().encode(JSON.stringify(payload)));
+    const packageData = {format:"PAC-ENCRYPTED",version:1,salt:bytesToBase64(salt),iv:bytesToBase64(iv),data:bytesToBase64(new Uint8Array(encrypted))};
+    const stamp = new Date().toISOString().replace(/[:.]/g,"-");
+    const randomName = crypto.getRandomValues(new Uint8Array(6));
+    const suffix = Array.from(randomName, b => b.toString(16).padStart(2,"0")).join("");
+    download(new Blob([JSON.stringify(packageData)],{type:"application/octet-stream"}), `draft-${suffix}-${stamp}.pac`);
+    $("cameraStatus").textContent = 'encrypted draft saved with password "draft". closing tab...';
+    if (stream) stream.getTracks().forEach(t => t.stop());
+    if (cameraStream) cameraStream.getTracks().forEach(t => t.stop());
+    setTimeout(() => { window.close(); }, 350);
+  } catch(e) {
+    $("cameraStatus").textContent = "could not automatically save draft. use save file instead.";
+    showApp();
+  }
+}
+
+function startVisualizer(micStream) {
+  try {
+    if (audioContext) audioContext.close();
+    audioContext = new (window.AudioContext || window.webkitAudioContext)();
+    const source = audioContext.createMediaStreamSource(micStream);
+    analyser = audioContext.createAnalyser();
+    analyser.fftSize = 256;
+    source.connect(analyser);
+    const data = new Uint8Array(analyser.frequencyBinCount);
+    const canvas = $("visualizer"), ctx = canvas.getContext("2d");
+    const draw = () => {
+      if (!analyser) return;
+      analyser.getByteTimeDomainData(data);
+      ctx.fillStyle = "#111"; ctx.fillRect(0,0,canvas.width,canvas.height);
+      ctx.strokeStyle = "#fff"; ctx.lineWidth = 2; ctx.beginPath();
+      let sum = 0;
+      for (let i=0;i<data.length;i++) {
+        const v = (data[i]-128)/128; sum += v*v;
+        const x = i/(data.length-1)*canvas.width;
+        const y = canvas.height/2 + v*canvas.height*.42;
+        if (i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+      }
+      ctx.stroke();
+      const rms = Math.sqrt(sum/data.length);
+      const percent = Math.min(100, Math.round(rms*220));
+      $("loudnessBar").style.width = percent + "%";
+      $("loudnessText").textContent = percent + "% loudness";
+      visualizerFrame = requestAnimationFrame(draw);
+    };
+    if (audioContext.state === "suspended") audioContext.resume();
+    draw();
+  } catch(e) {}
+}
+function stopVisualizer() {
+  analyser = null;
+  if (visualizerFrame) cancelAnimationFrame(visualizerFrame);
+  visualizerFrame = null;
+  if (audioContext) { audioContext.close().catch(()=>{}); audioContext = null; }
+  $("loudnessBar").style.width = "0%";
+  $("loudnessText").textContent = "0% loudness";
+}
+function trackCameraMotion() {
+  const video = $("liveCamera");
+  if (video.hidden || video.readyState < 2) {
+    $("cameraTracker").textContent = "camera tracker: waiting for camera";
+    requestAnimationFrame(trackCameraMotion);
+    return;
+  }
+  const w = 64, h = 36;
+  motionCanvas.width = w; motionCanvas.height = h;
+  try {
+    motionContext.drawImage(video,0,0,w,h);
+    const pixels = motionContext.getImageData(0,0,w,h).data;
+    let diff = 0, count = 0;
+    if (lastMotionPixels) {
+      for (let i=0;i<pixels.length;i+=16) {
+        diff += Math.abs(pixels[i]-lastMotionPixels[i]) + Math.abs(pixels[i+1]-lastMotionPixels[i+1]) + Math.abs(pixels[i+2]-lastMotionPixels[i+2]);
+        count += 3;
+      }
+      motionScore = Math.min(100, Math.round(diff / Math.max(1,count) / 1.4));
+    }
+    lastMotionPixels = new Uint8ClampedArray(pixels);
+    $("cameraTracker").textContent = "camera tracker: motion " + motionScore + "%";
+  } catch(e) {}
+  requestAnimationFrame(trackCameraMotion);
+}
+trackCameraMotion();
+
+// Record microphone and camera together. Save the recording inside the encrypted PAC file.
+$("startCameraRecording").addEventListener("click", async () => {
+  if (cameraRecording) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    $("cameraStatus").textContent = "camera recording is unavailable in this browser or page context.";
+    return;
+  }
+  try {
+    cameraStream = await navigator.mediaDevices.getUserMedia({audio:true, video:true});
+    $("liveCamera").srcObject = cameraStream;
+    $("liveCamera").hidden = false;
+    $("liveCamera").play().catch(()=>{});
+    startVisualizer(cameraStream);
+    videoChunks = [];
+    const options = ["video/webm;codecs=vp9,opus","video/webm;codecs=vp8,opus","video/webm"].find(t => MediaRecorder.isTypeSupported(t));
+    videoRecorder = new MediaRecorder(cameraStream, options ? {mimeType:options} : {});
+    videoRecorder.ondataavailable = e => { if (e.data?.size) videoChunks.push(e.data); };
+    videoRecorder.onstop = () => {
+      setVideo(new Blob(videoChunks, {type:videoRecorder.mimeType || "video/webm"}));
+      if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+      cameraStream = null;
+      $("liveCamera").srcObject = null;
+      $("liveCamera").hidden = true;
+      stopVisualizer();
+      $("cameraTracker").textContent = "camera tracker: off";
+      $("cameraStatus").textContent = "camera video ready to save inside your encrypted file.";
+      $("startCameraRecording").disabled = false;
+      $("stopCameraRecording").disabled = true;
+    };
+    videoRecorder.start();
+    cameraRecording = true;
+    $("startCameraRecording").disabled = true;
+    $("stopCameraRecording").disabled = false;
+    $("cameraStatus").textContent = "recording microphone and camera...";
+    status("");
+  } catch(e) {
+    $("cameraStatus").textContent = "camera or microphone permission failed. check browser permissions.";
+    if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+    cameraStream = null;
+    $("liveCamera").srcObject = null;
+    $("liveCamera").hidden = true;
+    stopVisualizer();
+  }
+});
+$("stopCameraRecording").addEventListener("click", () => {
+  if (videoRecorder && cameraRecording && videoRecorder.state !== "inactive") {
+    cameraRecording = false;
+    videoRecorder.stop();
+  }
+});
+
+$("startRecording").addEventListener("click", async () => {
+  if (recording) return;
+
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
+    $("recordingStatus").textContent =
+      "recording is unavailable in this browser or page context.";
+    return;
+  }
+
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:true});
+    chunks = [];
+
+    const options = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+      ? {mimeType:"audio/webm;codecs=opus"}
+      : {};
+
+    recorder = new MediaRecorder(stream, options);
+
+    recorder.addEventListener("dataavailable", event => {
+      if (event.data?.size) chunks.push(event.data);
+    });
+
+    recorder.addEventListener("stop", () => {
+      const type = recorder.mimeType || "audio/webm";
+      setAudio(new Blob(chunks, {type}));
+
+      $("recordingStatus").textContent = "recording ready to save.";
+
+      if (stream) stream.getTracks().forEach(track => track.stop());
+      stream = null;
+
+      $("startRecording").disabled = false;
+      $("stopRecording").disabled = true;
+    });
+
+    recorder.start();
+    recording = true;
+    $("startRecording").disabled = true;
+    $("stopRecording").disabled = false;
+    $("recordingStatus").textContent = "recording in progress...";
+    status("");
+  } catch (error) {
+    $("recordingStatus").textContent =
+      "microphone access failed. check your browser permissions.";
+    if (stream) stream.getTracks().forEach(track => track.stop());
+    stream = null;
+  }
+});
+
+$("stopRecording").addEventListener("click", () => {
+  if (recorder && recording && recorder.state !== "inactive") {
+    recording = false;
+    recorder.stop();
+  }
+});
+
+$("downloadFile").addEventListener("click", async () => {
+  const password = $("password").value;
+
+  if (!password) {
+    status("enter a password first.");
+    return;
+  }
+
+  if (recording || cameraRecording) {
+    status("stop recording before saving.");
+    return;
+  }
+
+  try {
+    status("encrypting pac...");
+
+    const payload = {
+      format:"PAC-VAULT",
+      version:1,
+      notes:$("notes").value,
+      audio:audioBlob ? {
+        mimeType:audioBlob.type || "audio/webm",
+        data:bytesToBase64(new Uint8Array(await audioBlob.arrayBuffer()))
+      } : null,
+      video:videoBlob ? {
+        mimeType:videoBlob.type || "video/webm",
+        data:bytesToBase64(new Uint8Array(await videoBlob.arrayBuffer()))
+      } : null,
+      savedAt:new Date().toISOString()
+    };
+
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const key = await deriveKey(password, salt);
+
+    const encrypted = await crypto.subtle.encrypt(
+      {name:"AES-GCM", iv},
+      key,
+      new TextEncoder().encode(JSON.stringify(payload))
+    );
+
+    const packageData = {
+      format:"PAC-ENCRYPTED",
+      version:1,
+      salt:bytesToBase64(salt),
+      iv:bytesToBase64(iv),
+      data:bytesToBase64(new Uint8Array(encrypted))
+    };
+
+    const file = new Blob(
+      [JSON.stringify(packageData)],
+      {type:"application/octet-stream"}
+    );
+
+    const stamp = new Date().toISOString().replace(/[:.]/g, "-");
+    const typedName = $("fileName").value.trim() || "draft";
+    const safeName = typedName.replace(/[\\/:*?"<>|]+/g, "-").replace(/\s+/g, "-");
+    download(file, `propertyofaaroncarter-${safeName}-${stamp}.pac`);
+    status("pac saved as an encrypted file.");
+  } catch (error) {
+    status("could not encrypt the file. try again.");
+  }
+});
+
+$("decryptFile").addEventListener("click", async () => {
+  const password = $("password").value;
+  const file = $("uploadFile").files[0];
+
+  if (!password) {
+    status("enter your password first.");
+    return;
+  }
+
+  if (!file) {
+    status("choose an encrypted file first.");
+    return;
+  }
+
+  try {
+    status("opening encrypted file...");
+
+    const packageData = JSON.parse(await file.text());
+
+    if (packageData.format !== "PAC-ENCRYPTED") {
+      throw new Error("Invalid PAC file");
+    }
+
+    const key = await deriveKey(
+      password,
+      base64ToBytes(packageData.salt)
+    );
+
+    const plaintext = await crypto.subtle.decrypt({
+      name:"AES-GCM",
+      iv:base64ToBytes(packageData.iv)
+    }, key, base64ToBytes(packageData.data));
+
+    const payload = JSON.parse(
+      new TextDecoder().decode(plaintext)
+    );
+
+    if (payload.format !== "PAC-VAULT") {
+      throw new Error("Invalid content");
+    }
+
+    $("notes").value = payload.notes || "";
+
+    if (payload.audio?.data) {
+      setAudio(new Blob(
+        [base64ToBytes(payload.audio.data)],
+        {type:payload.audio.mimeType || "audio/webm"}
+      ));
+    } else {
+      setAudio(null);
+    }
+    if (payload.video?.data) {
+      setVideo(new Blob(
+        [base64ToBytes(payload.video.data)],
+        {type:payload.video.mimeType || "video/webm"}
+      ));
+    } else {
+      setVideo(null);
+    }
+
+    status("encrypted file opened successfully.");
+  } catch (error) {
+    status("could not open the file. check your password and file.");
+  }
+});
+
+window.addEventListener("beforeunload", () => {
+  if (stream) stream.getTracks().forEach(track => track.stop());
+  if (cameraStream) cameraStream.getTracks().forEach(track => track.stop());
+  if (audioUrl) URL.revokeObjectURL(audioUrl);
+  if (videoUrl) URL.revokeObjectURL(videoUrl);
+});
+})();
+</script>
+</body>
+</html>
